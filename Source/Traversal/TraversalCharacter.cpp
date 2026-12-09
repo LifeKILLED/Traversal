@@ -1,6 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "TraversalCharacter.h"
+#include "AbilitySystemComponent.h"
+#include "TraversalAbility.h"
+#include "TraversalComponent.h"
 #include "Engine/LocalPlayer.h"
 #include "Camera/CameraComponent.h"
 #include "Components/CapsuleComponent.h"
@@ -10,6 +13,8 @@
 #include "EnhancedInputComponent.h"
 #include "EnhancedInputSubsystems.h"
 #include "InputActionValue.h"
+#include "InputAction.h"
+#include "InputMappingContext.h"
 
 DEFINE_LOG_CATEGORY(LogTemplateCharacter);
 
@@ -18,6 +23,10 @@ DEFINE_LOG_CATEGORY(LogTemplateCharacter);
 
 ATraversalCharacter::ATraversalCharacter()
 {
+	AbilitySystemComponent = CreateDefaultSubobject<UAbilitySystemComponent>(TEXT("AbilitySystemComponent"));
+	TraversalComponent = CreateDefaultSubobject<UTraversalComponent>(TEXT("TraversalComponent"));
+	TraversalAbilityClass = UTraversalAbility::StaticClass();
+
 	// Set size for collision capsule
 	GetCapsuleComponent()->InitCapsuleSize(42.f, 96.0f);
 		
@@ -57,6 +66,27 @@ ATraversalCharacter::ATraversalCharacter()
 //////////////////////////////////////////////////////////////////////////
 // Input
 
+UAbilitySystemComponent* ATraversalCharacter::GetAbilitySystemComponent() const
+{
+	return AbilitySystemComponent;
+}
+
+UTraversalComponent& ATraversalCharacter::GetTraversalComponent()
+{
+	return *TraversalComponent;
+}
+
+void ATraversalCharacter::BeginPlay()
+{
+	Super::BeginPlay();
+	NormalWalkSpeed = GetCharacterMovement()->MaxWalkSpeed;
+	AbilitySystemComponent->InitAbilityActorInfo(this, this);
+	if (HasAuthority())
+	{
+		AbilitySystemComponent->GiveAbility(FGameplayAbilitySpec(TraversalAbilityClass));
+	}
+}
+
 void ATraversalCharacter::NotifyControllerChanged()
 {
 	Super::NotifyControllerChanged();
@@ -71,20 +101,34 @@ void ATraversalCharacter::NotifyControllerChanged()
 	}
 }
 
+void ATraversalCharacter::UnPossessed()
+{
+	if (APlayerController* PlayerController = Cast<APlayerController>(Controller))
+	{
+		if (UEnhancedInputLocalPlayerSubsystem* Subsystem =
+			ULocalPlayer::GetSubsystem<UEnhancedInputLocalPlayerSubsystem>(PlayerController->GetLocalPlayer()))
+		{
+			Subsystem->RemoveMappingContext(DefaultMappingContext);
+		}
+	}
+	StopSlowWalk();
+	AbilitySystemComponent->CancelAllAbilities();
+	Super::UnPossessed();
+}
+
 void ATraversalCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInputComponent)
 {
-	// Set up action bindings
-	if (UEnhancedInputComponent* EnhancedInputComponent = Cast<UEnhancedInputComponent>(PlayerInputComponent)) {
-		
-		// Jumping
+	if (UEnhancedInputComponent* EnhancedInputComponent = Cast<UEnhancedInputComponent>(PlayerInputComponent))
+	{
 		EnhancedInputComponent->BindAction(JumpAction, ETriggerEvent::Started, this, &ACharacter::Jump);
 		EnhancedInputComponent->BindAction(JumpAction, ETriggerEvent::Completed, this, &ACharacter::StopJumping);
-
-		// Moving
 		EnhancedInputComponent->BindAction(MoveAction, ETriggerEvent::Triggered, this, &ATraversalCharacter::Move);
-
-		// Looking
 		EnhancedInputComponent->BindAction(LookAction, ETriggerEvent::Triggered, this, &ATraversalCharacter::Look);
+
+		EnhancedInputComponent->BindAction(TraversalAction, ETriggerEvent::Started, this, &ATraversalCharacter::TryTraversal);
+		EnhancedInputComponent->BindAction(WalkAction, ETriggerEvent::Started, this, &ATraversalCharacter::StartSlowWalk);
+		EnhancedInputComponent->BindAction(WalkAction, ETriggerEvent::Completed, this, &ATraversalCharacter::StopSlowWalk);
+		EnhancedInputComponent->BindAction(WalkAction, ETriggerEvent::Canceled, this, &ATraversalCharacter::StopSlowWalk);
 	}
 	else
 	{
@@ -92,8 +136,27 @@ void ATraversalCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInput
 	}
 }
 
+void ATraversalCharacter::TryTraversal()
+{
+	AbilitySystemComponent->TryActivateAbilityByClass(TraversalAbilityClass);
+}
+
+void ATraversalCharacter::StartSlowWalk()
+{
+	GetCharacterMovement()->MaxWalkSpeed = SlowWalkSpeed;
+}
+
+void ATraversalCharacter::StopSlowWalk()
+{
+	GetCharacterMovement()->MaxWalkSpeed = NormalWalkSpeed;
+}
+
 void ATraversalCharacter::Move(const FInputActionValue& Value)
 {
+	if (AbilitySystemComponent->HasMatchingGameplayTag(TAG_State_Traversal))
+	{
+		return;
+	}
 	// input is a Vector2D
 	FVector2D MovementVector = Value.Get<FVector2D>();
 
