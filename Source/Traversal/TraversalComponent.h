@@ -27,11 +27,14 @@ private:
 	UPROPERTY(EditAnywhere, Category = Detection, meta = (ClampMin = "0.0", ClampMax = "90.0", Units = "deg"))
 	float MaxApproachAngle = 0.0f;
 
-	UPROPERTY(VisibleInstanceOnly, Category = Traversal, meta = (Units = "cm"))
-	float VaultRootMotionDistance = 0.0f;
+	UPROPERTY(EditAnywhere, Category = Traversal, meta = (ClampMin = "0.0", Units = "cm"))
+	float VaultStartClearance = 0.0f;
 
 	UPROPERTY(EditAnywhere, Category = Traversal, meta = (ClampMin = "0.0", Units = "cm"))
-	float MantleStartDistance = 60.0f;
+	float MantleStartClearance = 50.0f;
+
+	UPROPERTY(VisibleInstanceOnly, Category = Traversal, meta = (Units = "cm"))
+	float VaultRootMotionDistance = 0.0f;
 
 	UPROPERTY(EditAnywhere, Category = "Landing Search", meta = (ClampMin = "1.0", Units = "cm"))
 	float MaxVaultDepth = 0.0f;

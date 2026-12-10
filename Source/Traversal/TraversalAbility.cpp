@@ -42,10 +42,10 @@ void UTraversalAbility::ActivateAbility(
 	TraversalMontage = Animation->Montage;
 	MovementTask = UTraversalMoveTask::Create(
 		this, Candidate, *Animation, ActorInfo->GetAnimInstance());
-	MovementTask->OnAligned.AddUObject(this, &UTraversalAbility::StartMontage);
 	MovementTask->OnFinished.AddUObject(this, &UTraversalAbility::OnTraversalFinished);
 
 	MovementTask->ReadyForActivation();
+	StartMontage();
 }
 
 void UTraversalAbility::StartMontage()

@@ -49,10 +49,9 @@ struct FTraversalCandidate
 {
 	float Height = 0.0f;
 	FVector Start = FVector::ZeroVector;
-	FVector MontageStart = FVector::ZeroVector;
+	FTransform StartPose = FTransform::Identity;
 	FVector SupportEdge = FVector::ZeroVector;
 	FVector AboveStart = FVector::ZeroVector;
 	FVector AboveLanding = FVector::ZeroVector;
 	FVector Landing = FVector::ZeroVector;
-	FQuat Rotation = FQuat::Identity;
 };

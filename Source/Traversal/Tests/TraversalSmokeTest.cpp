@@ -4,6 +4,8 @@
 #include "Animation/AnimInstance.h"
 #include "Animation/AnimMontage.h"
 #include "Components/CapsuleComponent.h"
+#include "Components/StaticMeshComponent.h"
+#include "Engine/StaticMeshActor.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/PlayerController.h"
 #include "Kismet/GameplayStatics.h"
@@ -35,6 +37,7 @@ namespace
 		{ TEXT("Run vault"), -640, 500, TEXT("GA_Guard_Vault_Run_1m") },
 		{ TEXT("Low mantle"), -320, 0, TEXT("GA_Guard_Mantle_1m_Up") },
 		{ TEXT("High mantle"), 0, 0, TEXT("GA_Guard_Mantle_1_5m_Up") },
+		{ TEXT("Mantle starts below floor"), -870, 0, TEXT("GA_Guard_Mantle_1m_Up") },
 		{ TEXT("Unmarked"), 320, 0, nullptr },
 		{ TEXT("Blocked landing"), 640, 0, nullptr },
 		{ TEXT("Cancellation"), -320, 0, TEXT("GA_Guard_Mantle_1m_Up"), true }
@@ -70,6 +73,19 @@ namespace
 
 			if (!bStarted)
 			{
+				if (Index == 0)
+				{
+					AStaticMeshActor* Platform = World->SpawnActor<AStaticMeshActor>(
+						FVector(110, -870, 45), FRotator::ZeroRotator);
+					UStaticMeshComponent* PlatformMesh = Platform->GetStaticMeshComponent();
+					PlatformMesh->SetMobility(EComponentMobility::Movable);
+					Platform->SetActorScale3D(FVector(2.4, 1.5, 0.9));
+					PlatformMesh->SetStaticMesh(LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube")));
+					PlatformMesh->SetCollisionProfileName(TEXT("BlockAll"));
+					PlatformMesh->SetMobility(EComponentMobility::Static);
+					Platform->Tags.Add(UTraversalComponent::MantleAllowTag);
+				}
+
 				Character->SetActorLocationAndRotation(
 					Start, FRotator(0, 75, 0), false, nullptr, ETeleportType::TeleportPhysics);
 				Character->GetController()->SetControlRotation(FRotator::ZeroRotator);
@@ -80,12 +96,9 @@ namespace
 				bSavedPhysicsInteraction = Movement->bEnablePhysicsInteraction;
 				FTraversalCandidate Candidate;
 				Character->GetTraversalComponent().FindTraversalCandidate(Candidate);
-				ExpectedStart = Candidate.MontageStart;
+				ExpectedStart = Candidate.StartPose.GetLocation();
+				ExpectedRotation = Candidate.StartPose.GetRotation();
 				ValidatedLanding = Candidate.Landing;
-				if (Name == TEXT("Low mantle"))
-				{
-					Test.TestTrue(Name + TEXT(": backs off before the montage"), ExpectedStart.X < Start.X);
-				}
 				ASC->TryActivateAbilityByClass(UTraversalAbility::StaticClass());
 				const bool bActive = ASC->HasMatchingGameplayTag(TAG_State_Traversal);
 				Test.TestEqual(Name + TEXT(": active state"), bActive, Scenario.Sequence != nullptr);
@@ -95,6 +108,22 @@ namespace
 					return NextScenario();
 				}
 
+				Test.TestTrue(Name + TEXT(": montage starts at the checked position"),
+					Character->GetActorLocation().Equals(ExpectedStart, 0.1));
+				Test.TestTrue(Name + TEXT(": collision is off at the start pose"),
+					Capsule->GetCollisionEnabled() == ECollisionEnabled::NoCollision);
+				if (Name == TEXT("Mantle starts below floor"))
+				{
+					Test.TestTrue(Name + TEXT(": exact start is below the ground, without depenetration"),
+						FMath::IsNearlyEqual(Capsule->GetComponentLocation().Z, Start.Z - 10.0, 0.5));
+				}
+				const bool bVault = FStringView(Scenario.Sequence).Contains(TEXT("Vault"));
+				const double EdgeX = bVault ? -18.0 : -10.0;
+				const double Gap = EdgeX - Character->GetActorLocation().X - Capsule->GetScaledCapsuleRadius();
+				Test.TestTrue(Name + TEXT(": correct gap from the capsule to the wall"),
+					FMath::IsNearlyEqual(Gap, bVault ? 0.0 : 50.0, 0.02));
+				Test.TestTrue(Name + TEXT(": turned immediately"),
+					Character->GetActorQuat().Equals(ExpectedRotation, 0.001));
 				bStarted = true;
 				Deadline = World->GetTimeSeconds() + 10.0;
 				return false;
@@ -123,8 +152,8 @@ namespace
 				Test.TestTrue(Name + TEXT(": source sequence has Root Motion"), Sequence->HasRootMotion());
 				const FVector RootDelta = Sequence->ExtractRootMotionFromRange(0, Montage->GetPlayLength()).GetTranslation();
 				ExpectedEnd = ExpectedStart + Character->GetMesh()->GetComponentTransform().TransformVector(RootDelta);
-				Test.TestTrue(Name + TEXT(": aligned across the obstacle regardless of initial mesh yaw"),
-					Character->GetActorForwardVector().Equals(FVector::ForwardVector, 0.02));
+				Test.TestTrue(Name + TEXT(": root travel aims across the obstacle"),
+					(ExpectedEnd - ExpectedStart).GetSafeNormal2D().Equals(FVector::ForwardVector, 0.02));
 				Test.TestTrue(
 					Name + TEXT(": collision disabled"),
 					Capsule->GetCollisionEnabled() == ECollisionEnabled::NoCollision);
@@ -141,10 +170,13 @@ namespace
 			if (ASC->HasMatchingGameplayTag(TAG_State_Traversal))
 			{
 				const float Progress = AnimInstance->Montage_GetPosition(Montage) / Montage->GetPlayLength();
-				if (Progress > 0.45f && Scenario.bCancel)
+				if (Progress > 0.15f && Scenario.bCancel)
 				{
+					const FVector BeforeCancel = Character->GetActorLocation();
 					ASC->CancelAllAbilities();
 					CheckRestored(Name, *Character);
+					Test.TestTrue(Name + TEXT(": cancellation does not reposition XY"),
+						FVector::Dist2D(BeforeCancel, Character->GetActorLocation()) <= 0.01);
 					return NextScenario();
 				}
 				if (Progress > 0.45f && bCapture && !bCaptured)
@@ -164,14 +196,10 @@ namespace
 
 			const FVector End = Character->GetActorLocation();
 			Test.TestFalse(Name + TEXT(": cancellation scenario reached normal completion"), Scenario.bCancel);
-			if (FStringView(Scenario.Sequence).Contains(TEXT("Vault")))
-			{
-				Test.TestTrue(Name + TEXT(": reached the validated landing capsule"), End.Equals(ValidatedLanding, 1.0));
-			}
-			else
-			{
-				Test.TestTrue(Name + TEXT(": endpoint follows the authored Root Motion"), End.Equals(ExpectedEnd, 5.0));
-			}
+			Test.TestTrue(Name + TEXT(": horizontal endpoint follows authored Root Motion"),
+				FVector::Dist2D(End, ExpectedEnd) <= 1.0);
+			Test.TestTrue(Name + TEXT(": landing height matches the validated capsule"),
+				FMath::IsNearlyEqual(End.Z, ValidatedLanding.Z, 1.0));
 			Test.AddInfo(FString::Printf(TEXT("%s: endpoint %s, expected %s"), *Name,
 				*End.ToCompactString(), *ExpectedEnd.ToCompactString()));
 			CheckRestored(Name, *Character);
@@ -221,6 +249,7 @@ namespace
 		TEnumAsByte<ERootMotionMode::Type> SavedRootMotionMode = ERootMotionMode::NoRootMotionExtraction;
 		FVector ExpectedEnd = FVector::ZeroVector;
 		FVector ExpectedStart = FVector::ZeroVector;
+		FQuat ExpectedRotation = FQuat::Identity;
 		FVector ValidatedLanding = FVector::ZeroVector;
 		double Deadline = 0.0;
 	};

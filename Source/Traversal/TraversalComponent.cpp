@@ -147,23 +147,42 @@ const FTraversalAnimation* UTraversalComponent::FindTraversalCandidate(FTraversa
 	const double TopZ = Top.ImpactPoint.Z;
 	const float Height = TopZ - StartFloorZ;
 
-	const auto BuildPath = [&](const FHitResult& Floor, const FVector& MontageStart)
+	const auto FindMontageStart = [&](float Clearance)
+	{
+		const double Distance = FVector::DotProduct(Front - Start, IntoWall);
+		const double StandOff = Radius + Clearance;
+		return Start + IntoWall * (Distance - StandOff);
+	};
+	const auto RootEndpoint = [&](const FTraversalAnimation& Animation, const FVector& MontageStart, FQuat& Facing)
+	{
+		const FVector RootDelta = Animation.Montage->ExtractRootMotionFromTrackRange(
+			0.0f, Animation.Montage->GetPlayLength()).GetTranslation();
+		const FVector ActorTravel = Character->GetMesh()->GetRelativeTransform().TransformVector(RootDelta)
+			* Character->GetActorScale3D();
+
+		// Aim the authored travel at the landing, including any lateral motion in the clip.
+		Facing = FRotator(0, IntoWall.Rotation().Yaw - ActorTravel.Rotation().Yaw, 0).Quaternion();
+		return MontageStart + Facing.RotateVector(ActorTravel);
+	};
+	const auto BuildPath = [&](const FHitResult& Floor, const FVector& MontageStart,
+		const FVector& Endpoint, const FQuat& Facing)
 	{
 		Candidate.Height = Height;
 		Candidate.Start = Start;
-		Candidate.MontageStart = MontageStart;
 		Candidate.SupportEdge = FVector(Front.X, Front.Y, TopZ);
-		Candidate.Rotation = IntoWall.Rotation().Quaternion();
 
 		const float FloorGap = (Movement->MIN_FLOOR_DIST + Movement->MAX_FLOOR_DIST) * 0.5f;
 		Candidate.Landing = Floor.ImpactPoint + FVector(0, 0, HalfHeight + FloorGap);
+		const FVector StartOffset(0, 0, Candidate.Landing.Z - Endpoint.Z);
+		Candidate.StartPose = FTransform(Facing, MontageStart + StartOffset);
+
 		const double ClearanceZ = FMath::Max(TopZ + HalfHeight + 6.0, Candidate.Landing.Z + 4.0);
 		Candidate.AboveStart = FVector(MontageStart.X, MontageStart.Y, ClearanceZ);
 		Candidate.AboveLanding = FVector(Candidate.Landing.X, Candidate.Landing.Y, ClearanceZ);
 
 		FHitResult Block;
-		return !Sweep(Block, Start, MontageStart, FullCapsule)
-			&& !Sweep(Block, MontageStart, Candidate.AboveStart, FullCapsule)
+		return !World->OverlapBlockingTestByChannel(
+				Candidate.Landing, FQuat::Identity, Channel, FullCapsule, Query, Response)
 			&& !Sweep(Block, Candidate.AboveStart, Candidate.AboveLanding, FullCapsule)
 			&& !Sweep(Block, Candidate.AboveLanding, Candidate.Landing, FullCapsule);
 	};
@@ -173,12 +192,10 @@ const FTraversalAnimation* UTraversalComponent::FindTraversalCandidate(FTraversa
 
 	if (Vault && AllowsTraversal(Wall, VaultAllowTag))
 	{
-		const FTransform Facing(IntoWall.Rotation().Quaternion(), Start, Character->GetActorScale3D());
-		const FTransform MeshAtStart = Character->GetMesh()->GetRelativeTransform() * Facing;
-		const FVector Travel = MeshAtStart.TransformVector(
-			Vault->Montage->ExtractRootMotionFromTrackRange(0, Vault->Montage->GetPlayLength()).GetTranslation());
-		VaultRootMotionDistance = Travel.Size2D();
-		const FVector Endpoint = Start + Travel;
+		FQuat Facing;
+		const FVector MontageStart = FindMontageStart(VaultStartClearance);
+		const FVector Endpoint = RootEndpoint(*Vault, MontageStart, Facing);
+		VaultRootMotionDistance = FVector::Dist2D(MontageStart, Endpoint);
 
 		const int32 SampleCount = FMath::CeilToInt(MaxVaultDepth / EdgeSampleStep);
 		float LastTopDepth = 0.0f;
@@ -217,9 +234,7 @@ const FTraversalAnimation* UTraversalComponent::FindTraversalCandidate(FTraversa
 				&& IsStaticSurface(LandingFloor)
 				&& LandingFloor.ImpactPoint.Z <= TopZ - 35.0
 				&& LandingFloor.ImpactPoint.Z <= StartFloorZ + VaultLandingHeightRange.Y
-				&& !World->OverlapBlockingTestByChannel(
-					Endpoint, FQuat::Identity, Channel, FullCapsule, Query, Response)
-				&& BuildPath(LandingFloor, Start))
+				&& BuildPath(LandingFloor, MontageStart, Endpoint, Facing))
 			{
 				return Vault;
 			}
@@ -229,18 +244,20 @@ const FTraversalAnimation* UTraversalComponent::FindTraversalCandidate(FTraversa
 
 	const FTraversalAnimation* Mantle = SelectAnimation(
 		Animations, ETraversalAction::Mantle, Height, ApproachSpeed);
-	FHitResult MantleFloor;
-	const double Distance = FVector::DotProduct(Front - Start, IntoWall);
-	const FVector MantleStart = Start - IntoWall * FMath::Max(0.0, MantleStartDistance - Distance);
-
-	if (Mantle
-		&& TraceDown(Front + IntoWall * (Radius + LandingEdgeMargin),
-			TopZ + 10.0, TopZ - 12.0, MantleFloor)
-		&& IsStaticSurface(MantleFloor)
-		&& AllowsTraversal(MantleFloor, MantleAllowTag)
-		&& BuildPath(MantleFloor, MantleStart))
+	if (Mantle)
 	{
-		return Mantle;
+		FQuat Facing;
+		const FVector MontageStart = FindMontageStart(MantleStartClearance);
+		const FVector Endpoint = RootEndpoint(*Mantle, MontageStart, Facing);
+		FHitResult MantleFloor;
+		if (FVector::DotProduct(Endpoint - Front, IntoWall) > 0.0
+			&& TraceDown(Endpoint, TopZ + 10.0, TopZ - 12.0, MantleFloor)
+			&& IsStaticSurface(MantleFloor)
+			&& AllowsTraversal(MantleFloor, MantleAllowTag)
+			&& BuildPath(MantleFloor, MontageStart, Endpoint, Facing))
+		{
+			return Mantle;
+		}
 	}
 
 	return nullptr;
