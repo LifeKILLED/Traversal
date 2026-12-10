@@ -4,6 +4,8 @@
 #include "Animation/AnimInstance.h"
 #include "Animation/AnimMontage.h"
 #include "Components/SkeletalMeshComponent.h"
+#include "Components/CapsuleComponent.h"
+#include "GameFramework/CharacterMovementComponent.h"
 #include "HAL/FileManager.h"
 #include "HAL/IConsoleManager.h"
 #include "Misc/FileHelper.h"
@@ -42,8 +44,14 @@ void UTraversalMoveTask::StartPoseDump()
 	}
 	const FAnimMontageInstance* Instance = AnimInstance->GetMontageInstanceForID(MontageInstanceId);
 	PoseDumpMontage = Instance->Montage->GetName();
-	PoseDump = TEXT("frame,time_s,montage,clip_s,progress,montage_weight,target_weight,visual_phase,")
+	PoseDump = TEXT("frame,time_s,montage,clip_s,progress,montage_weight,target_weight,visual_phase,collision_enabled,")
 		TEXT("mesh_x,mesh_y,mesh_z,mesh_yaw_deg,capsule_x,capsule_y,capsule_z,ledge_x,ledge_y,ledge_z,")
+		TEXT("movement_clip_s,expected_capsule_x,expected_capsule_y,expected_capsule_z,")
+		TEXT("capsule_error_x,capsule_error_y,capsule_error_z,")
+		TEXT("mesh_relative_error_x,mesh_relative_error_y,mesh_relative_error_z,")
+		TEXT("pose_root_x,pose_root_y,pose_root_z,pose_root_local_x,pose_root_local_y,pose_root_local_z,")
+		TEXT("pelvis_x,pelvis_y,pelvis_z,pelvis_local_x,pelvis_local_y,pelvis_local_z,")
+		TEXT("movement_mode,root_motion_mode,")
 		TEXT("hand_l_x,hand_l_y,hand_l_z,hand_l_local_x,hand_l_local_y,hand_l_local_z,")
 		TEXT("hand_r_x,hand_r_y,hand_r_z,hand_r_local_x,hand_r_local_y,hand_r_local_z,")
 		TEXT("foot_l_x,foot_l_y,foot_l_z,foot_l_local_x,foot_l_local_y,foot_l_local_z,")
@@ -57,11 +65,12 @@ void UTraversalMoveTask::SamplePose()
 {
 #if !UE_BUILD_SHIPPING
 	const FAnimMontageInstance* Instance = AnimInstance->GetMontageInstanceForID(MontageInstanceId);
-	if (!Instance)
+	if (Instance)
 	{
-		return;
+		LastClipTime = Instance->GetPosition();
+		LastMontageWeight = Instance->GetWeight();
 	}
-	const double Time = Instance->GetPosition();
+	const double Time = LastClipTime;
 	const double Progress = Time / MontageLength;
 	const TCHAR* VisualPhase = TEXT("approach");
 	if (Progress >= SupportPhase.X)
@@ -72,15 +81,33 @@ void UTraversalMoveTask::SamplePose()
 	{
 		VisualPhase = TEXT("after_support");
 	}
+	if (!Instance)
+	{
+		VisualPhase = TEXT("idle");
+	}
+	else if (Instance->GetDesiredWeight() == 0.0f)
+	{
+		VisualPhase = TEXT("blend_out");
+	}
 
 	PoseDump += FString::Printf(
-		TEXT("%llu,%.6f,%s,%.6f,%.6f,%.6f,%.6f,%s"),
+		TEXT("%llu,%.6f,%s,%.6f,%.6f,%.6f,%.6f,%s,%d"),
 		GFrameCounter, GetWorld()->GetTimeSeconds(), *PoseDumpMontage,
-		Time, Progress, Instance->GetWeight(), Instance->GetDesiredWeight(), VisualPhase);
+		Time, Progress, LastMontageWeight, Instance ? Instance->GetDesiredWeight() : 0.0f, VisualPhase,
+		static_cast<int32>(Capsule->GetCollisionEnabled()));
 	AppendPosition(PoseDump, Mesh->GetComponentLocation());
 	PoseDump += FString::Printf(TEXT(",%.3f"), Mesh->GetComponentRotation().Yaw);
 	AppendPosition(PoseDump, GetAvatarActor()->GetActorLocation());
 	AppendPosition(PoseDump, SupportEdge);
+
+	PoseDump += FString::Printf(TEXT(",%.6f"), MeasuredClipTime);
+	AppendPosition(PoseDump, ExpectedCapsule);
+	AppendPosition(PoseDump, CapsuleDeviation);
+	AppendPosition(PoseDump, Mesh->GetRelativeLocation() - InitialMeshRelative.GetLocation());
+	AppendBone(PoseDump, *Mesh, TEXT("root"));
+	AppendBone(PoseDump, *Mesh, TEXT("pelvis"));
+	PoseDump += FString::Printf(TEXT(",%d,%d"),
+		static_cast<int32>(Movement->MovementMode), static_cast<int32>(AnimInstance->RootMotionMode.GetValue()));
 
 	static const FName Bones[] = { TEXT("hand_l"), TEXT("hand_r"), TEXT("foot_l"), TEXT("foot_r") };
 	for (const FName Bone : Bones)

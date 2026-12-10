@@ -19,6 +19,7 @@ UTraversalMoveTask* UTraversalMoveTask::Create(
 	Task->AnimInstance = InAnimInstance;
 
 	Task->StartPose = Candidate.StartPose;
+	Task->Montage = Animation.Montage;
 
 	Task->MontageLength = Animation.Montage->GetPlayLength();
 
@@ -35,6 +36,7 @@ void UTraversalMoveTask::Activate()
 	SavedCollision = Capsule->GetCollisionEnabled();
 	bSavedPhysicsInteraction = Movement->bEnablePhysicsInteraction;
 	SavedRootMotionMode = AnimInstance->RootMotionMode;
+	DisableFootIK();
 
 	Character->StopJumping();
 	Movement->ConsumeInputVector();
@@ -44,6 +46,10 @@ void UTraversalMoveTask::Activate()
 	Capsule->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	Character->SetActorLocationAndRotation(
 		StartPose.GetLocation(), StartPose.GetRotation(), false, nullptr, ETeleportType::TeleportPhysics);
+
+	RootMotionBasis = Mesh->GetComponentTransform();
+	InitialMeshRelative = Mesh->GetRelativeTransform();
+	ExpectedCapsule = Capsule->GetComponentLocation();
 
 	Character->OnCharacterMovementUpdated.AddDynamic(this, &UTraversalMoveTask::OnMovementUpdated);
 }
@@ -61,8 +67,8 @@ void UTraversalMoveTask::BeginRootMotion(int32 InstanceId)
 
 void UTraversalMoveTask::FinishAfterMovementTick()
 {
-	bMontageCompleted = true;
-	// Montage completion can fire while CharacterMovement is extracting this frame's root motion.
+	// OnCompleted arrives after montage blend-out. Restore collision on the next
+	// frame, after this frame's movement and final animation pose have completed.
 	FinishTimer = GetWorld()->GetTimerManager().SetTimerForNextTick(
 		this, &UTraversalMoveTask::FinishMovement);
 }
@@ -73,10 +79,17 @@ void UTraversalMoveTask::OnMovementUpdated(float DeltaSeconds, FVector OldLocati
 	// Each traversal frame must start with zero carry-over velocity.
 	Movement->Velocity = FVector::ZeroVector;
 
-	if (bMontageCompleted)
-	{
-		FinishMovement();
-	}
+	MeasureRootMotion();
+}
+
+void UTraversalMoveTask::MeasureRootMotion()
+{
+	const FAnimMontageInstance* Instance = AnimInstance->GetMontageInstanceForID(MontageInstanceId);
+	MeasuredClipTime = Instance ? Instance->GetPosition() : MontageLength;
+	const FVector RootDelta = Montage->ExtractRootMotionFromTrackRange(
+		0.0f, MeasuredClipTime).GetTranslation();
+	ExpectedCapsule = StartPose.GetLocation() + RootMotionBasis.TransformVector(RootDelta);
+	CapsuleDeviation = Capsule->GetComponentLocation() - ExpectedCapsule;
 }
 
 void UTraversalMoveTask::FinishMovement()
@@ -117,6 +130,7 @@ void UTraversalMoveTask::OnDestroy(bool bAbilityEnded)
 	}
 
 	FinishPoseDump();
+	RestoreFootIK();
 
 	if (IsValid(AnimInstance))
 	{

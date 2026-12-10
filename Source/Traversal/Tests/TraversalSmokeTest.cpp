@@ -169,6 +169,24 @@ namespace
 
 			if (ASC->HasMatchingGameplayTag(TAG_State_Traversal))
 			{
+				const FAnimMontageInstance* RunningInstance = AnimInstance->GetInstanceForMontage(Montage);
+				if (RunningInstance)
+				{
+					const FVector Root = Montage->ExtractRootMotionFromTrackRange(
+						0.0f, RunningInstance->GetPosition()).GetTranslation();
+					const FVector Expected = ExpectedStart
+						+ Character->GetMesh()->GetComponentTransform().TransformVector(Root);
+					const double Error = FVector::Dist(Character->GetActorLocation(), Expected);
+					MaxRootDeviation = FMath::Max(MaxRootDeviation, Error);
+				}
+				Test.TestTrue(Name + TEXT(": collision stays disabled through the transition"),
+					Capsule->GetCollisionEnabled() == ECollisionEnabled::NoCollision);
+				const FAnimMontageInstance* Instance = AnimInstance->GetInstanceForMontage(Montage);
+				if (Instance && Instance->GetDesiredWeight() == 0.0f && Instance->GetWeight() > 0.0f)
+				{
+					bSawBlendOut = true;
+				}
+
 				const float Progress = AnimInstance->Montage_GetPosition(Montage) / Montage->GetPlayLength();
 				if (Progress > 0.15f && Scenario.bCancel)
 				{
@@ -195,6 +213,11 @@ namespace
 			}
 
 			const FVector End = Character->GetActorLocation();
+			Test.TestTrue(Name + TEXT(": follows the complete root trajectory"), MaxRootDeviation < 0.1);
+			Test.AddInfo(FString::Printf(TEXT("%s: maximum Root Motion error %.4f cm"), *Name, MaxRootDeviation));
+			Test.TestTrue(Name + TEXT(": observed blend-out before restoring collision"), bSawBlendOut);
+			Test.TestFalse(Name + TEXT(": montage has fully ended"),
+				AnimInstance->Montage_IsActive(Montage));
 			Test.TestFalse(Name + TEXT(": cancellation scenario reached normal completion"), Scenario.bCancel);
 			Test.TestTrue(Name + TEXT(": horizontal endpoint follows authored Root Motion"),
 				FVector::Dist2D(End, ExpectedEnd) <= 1.0);
@@ -235,6 +258,8 @@ namespace
 		{
 			bStarted = false;
 			bCaptured = false;
+			bSawBlendOut = false;
+			MaxRootDeviation = 0.0;
 			Montage = nullptr;
 			return ++Index == UE_ARRAY_COUNT(Scenarios);
 		}
@@ -243,6 +268,8 @@ namespace
 		int32 Index = 0;
 		bool bStarted = false;
 		bool bCaptured = false;
+		bool bSawBlendOut = false;
+		double MaxRootDeviation = 0.0;
 		bool bSavedPhysicsInteraction = false;
 		const UAnimMontage* Montage = nullptr;
 		ECollisionEnabled::Type SavedCollision = ECollisionEnabled::NoCollision;

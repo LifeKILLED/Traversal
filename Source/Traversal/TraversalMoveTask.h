@@ -43,13 +43,27 @@ private:
 	void StartPoseDump();
 	void SamplePose();
 	void FinishPoseDump();
+	void MeasureRootMotion();
+	void DisableFootIK();
+	void RestoreFootIK();
+
+	TMap<FName, bool> SavedFootIKExecution;
 
 	FTransform StartPose = FTransform::Identity;
+	FTransform RootMotionBasis = FTransform::Identity;
+	FTransform InitialMeshRelative = FTransform::Identity;
+	FVector ExpectedCapsule = FVector::ZeroVector;
+	FVector CapsuleDeviation = FVector::ZeroVector;
+	float MeasuredClipTime = 0.0f;
+	float LastClipTime = 0.0f;
+	float LastMontageWeight = 0.0f;
+
+	UPROPERTY()
+	TObjectPtr<UAnimMontage> Montage;
 
 	FVector SupportEdge = FVector::ZeroVector;
 	FVector2D SupportPhase = FVector2D::ZeroVector;
 	FTimerHandle FinishTimer;
-	bool bMontageCompleted = false;
 	int32 MontageInstanceId = INDEX_NONE;
 	float MontageLength = 0.0f;
 	ECollisionEnabled::Type SavedCollision = ECollisionEnabled::NoCollision;
