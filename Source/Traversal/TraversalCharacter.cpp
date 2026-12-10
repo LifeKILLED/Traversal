@@ -4,6 +4,7 @@
 #include "AbilitySystemComponent.h"
 #include "TraversalAbility.h"
 #include "TraversalComponent.h"
+#include "CameraPivotOffsetComponent.h"
 #include "Engine/LocalPlayer.h"
 #include "Camera/CameraComponent.h"
 #include "Components/CapsuleComponent.h"
@@ -25,6 +26,7 @@ ATraversalCharacter::ATraversalCharacter()
 {
 	AbilitySystemComponent = CreateDefaultSubobject<UAbilitySystemComponent>(TEXT("AbilitySystemComponent"));
 	TraversalComponent = CreateDefaultSubobject<UTraversalComponent>(TEXT("TraversalComponent"));
+	CameraPivotOffset = CreateDefaultSubobject<UCameraPivotOffsetComponent>(TEXT("CameraPivotOffset"));
 	TraversalAbilityClass = UTraversalAbility::StaticClass();
 
 	// Set size for collision capsule
@@ -79,6 +81,7 @@ UTraversalComponent& ATraversalCharacter::GetTraversalComponent()
 void ATraversalCharacter::BeginPlay()
 {
 	Super::BeginPlay();
+	CameraPivotOffset->Initialize(CameraBoom, GetCharacterMovement());
 	NormalWalkSpeed = GetCharacterMovement()->MaxWalkSpeed;
 	AbilitySystemComponent->InitAbilityActorInfo(this, this);
 	if (HasAuthority())

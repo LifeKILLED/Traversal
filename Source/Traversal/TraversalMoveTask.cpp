@@ -1,10 +1,13 @@
 #include "TraversalMoveTask.h"
 #include "TraversalAnimInstance.h"
+#include "CameraPivotOffsetComponent.h"
+#include "TraversalCharacter.h"
 
 #include "Animation/AnimMontage.h"
 #include "Components/CapsuleComponent.h"
 #include "GameFramework/Character.h"
 #include "GameFramework/CharacterMovementComponent.h"
+#include "GameFramework/SpringArmComponent.h"
 #include "TimerManager.h"
 
 UTraversalMoveTask* UTraversalMoveTask::Create(
@@ -40,6 +43,10 @@ void UTraversalMoveTask::Activate()
 	SavedRootMotionMode = AnimInstance->RootMotionMode;
 	DisableFootIK();
 	const FTransform PreviousMeshWorld = Mesh->GetComponentTransform();
+	ATraversalCharacter* TraversalCharacter = CastChecked<ATraversalCharacter>(Character);
+	const float PivotHeight = Capsule->GetScaledCapsuleHalfHeight();
+	const float MinimumHeight = SupportEdge.Z + TraversalCharacter->GetCameraBoom()->ProbeSize;
+	TraversalCharacter->GetCameraPivotOffset()->BeginOffset(FVector(0.0f, 0.0f, PivotHeight), true, MinimumHeight);
 
 	Character->StopJumping();
 	Movement->ConsumeInputVector();
@@ -132,6 +139,7 @@ void UTraversalMoveTask::OnDestroy(bool bAbilityEnded)
 	if (ACharacter* Character = Cast<ACharacter>(GetAvatarActor()))
 	{
 		Character->OnCharacterMovementUpdated.RemoveDynamic(this, &UTraversalMoveTask::OnMovementUpdated);
+		CastChecked<ATraversalCharacter>(Character)->GetCameraPivotOffset()->EndOffset();
 	}
 
 	FinishPoseDump();

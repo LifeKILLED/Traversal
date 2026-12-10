@@ -28,7 +28,7 @@ private:
 	float MaxApproachAngle = 0.0f;
 
 	UPROPERTY(EditAnywhere, Category = Traversal, meta = (ClampMin = "0.0", Units = "cm"))
-	float VaultStartClearance = 0.0f;
+	float VaultStartClearance = 10.0f;
 
 	UPROPERTY(EditAnywhere, Category = Traversal, meta = (ClampMin = "0.0", Units = "cm"))
 	float MantleStartClearance = 50.0f;

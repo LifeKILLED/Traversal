@@ -14,6 +14,7 @@ class UInputAction;
 class UAbilitySystemComponent;
 class UTraversalAbility;
 class UTraversalComponent;
+class UCameraPivotOffsetComponent;
 struct FInputActionValue;
 
 DECLARE_LOG_CATEGORY_EXTERN(LogTemplateCharacter, Log, All);
@@ -53,6 +54,9 @@ class ATraversalCharacter : public ACharacter, public IAbilitySystemInterface
 	UPROPERTY(VisibleAnywhere, Category = Traversal)
 	TObjectPtr<UTraversalComponent> TraversalComponent;
 
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = Camera, meta = (AllowPrivateAccess = "true"))
+	TObjectPtr<UCameraPivotOffsetComponent> CameraPivotOffset;
+
 	UPROPERTY(EditDefaultsOnly, Category = Traversal)
 	TSubclassOf<UTraversalAbility> TraversalAbilityClass;
 
@@ -71,6 +75,7 @@ public:
 	ATraversalCharacter();
 	virtual UAbilitySystemComponent* GetAbilitySystemComponent() const override;
 	UTraversalComponent& GetTraversalComponent();
+	UCameraPivotOffsetComponent* GetCameraPivotOffset() const { return CameraPivotOffset; }
 	
 
 protected:
