@@ -1,4 +1,5 @@
 #include "TraversalMoveTask.h"
+#include "TraversalAnimInstance.h"
 
 #if !UE_BUILD_SHIPPING
 #include "Animation/AnimInstance.h"
@@ -49,6 +50,7 @@ void UTraversalMoveTask::StartPoseDump()
 		TEXT("movement_clip_s,expected_capsule_x,expected_capsule_y,expected_capsule_z,")
 		TEXT("capsule_error_x,capsule_error_y,capsule_error_z,")
 		TEXT("mesh_relative_error_x,mesh_relative_error_y,mesh_relative_error_z,")
+		TEXT("visual_correction_x,visual_correction_y,visual_correction_z,visual_correction_yaw,")
 		TEXT("pose_root_x,pose_root_y,pose_root_z,pose_root_local_x,pose_root_local_y,pose_root_local_z,")
 		TEXT("pelvis_x,pelvis_y,pelvis_z,pelvis_local_x,pelvis_local_y,pelvis_local_z,")
 		TEXT("movement_mode,root_motion_mode,")
@@ -104,6 +106,9 @@ void UTraversalMoveTask::SamplePose()
 	AppendPosition(PoseDump, ExpectedCapsule);
 	AppendPosition(PoseDump, CapsuleDeviation);
 	AppendPosition(PoseDump, Mesh->GetRelativeLocation() - InitialMeshRelative.GetLocation());
+	const FTransform Correction = CastChecked<UTraversalAnimInstance>(AnimInstance)->GetStartPoseCorrection();
+	AppendPosition(PoseDump, Correction.GetTranslation());
+	PoseDump += FString::Printf(TEXT(",%.3f"), Correction.GetRotation().Rotator().Yaw);
 	AppendBone(PoseDump, *Mesh, TEXT("root"));
 	AppendBone(PoseDump, *Mesh, TEXT("pelvis"));
 	PoseDump += FString::Printf(TEXT(",%d,%d"),

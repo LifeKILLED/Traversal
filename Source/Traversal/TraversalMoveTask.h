@@ -50,6 +50,7 @@ private:
 	TMap<FName, bool> SavedFootIKExecution;
 
 	FTransform StartPose = FTransform::Identity;
+	float StartPoseBlendTime = 0.0f;
 	FTransform RootMotionBasis = FTransform::Identity;
 	FTransform InitialMeshRelative = FTransform::Identity;
 	FVector ExpectedCapsule = FVector::ZeroVector;

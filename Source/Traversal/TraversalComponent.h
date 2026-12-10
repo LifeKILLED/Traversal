@@ -33,6 +33,9 @@ private:
 	UPROPERTY(EditAnywhere, Category = Traversal, meta = (ClampMin = "0.0", Units = "cm"))
 	float MantleStartClearance = 50.0f;
 
+	UPROPERTY(EditAnywhere, Category = Traversal, meta = (ClampMin = "0.0", Units = "s"))
+	float StartPoseBlendTime = 0.3f;
+
 	UPROPERTY(VisibleInstanceOnly, Category = Traversal, meta = (Units = "cm"))
 	float VaultRootMotionDistance = 0.0f;
 

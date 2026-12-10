@@ -175,6 +175,7 @@ const FTraversalAnimation* UTraversalComponent::FindTraversalCandidate(FTraversa
 		Candidate.Landing = Floor.ImpactPoint + FVector(0, 0, HalfHeight + FloorGap);
 		const FVector StartOffset(0, 0, Candidate.Landing.Z - Endpoint.Z);
 		Candidate.StartPose = FTransform(Facing, MontageStart + StartOffset);
+		Candidate.StartPoseBlendTime = StartPoseBlendTime;
 
 		const double ClearanceZ = FMath::Max(TopZ + HalfHeight + 6.0, Candidate.Landing.Z + 4.0);
 		Candidate.AboveStart = FVector(MontageStart.X, MontageStart.Y, ClearanceZ);

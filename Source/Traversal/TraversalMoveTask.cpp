@@ -1,4 +1,5 @@
 #include "TraversalMoveTask.h"
+#include "TraversalAnimInstance.h"
 
 #include "Animation/AnimMontage.h"
 #include "Components/CapsuleComponent.h"
@@ -19,6 +20,7 @@ UTraversalMoveTask* UTraversalMoveTask::Create(
 	Task->AnimInstance = InAnimInstance;
 
 	Task->StartPose = Candidate.StartPose;
+	Task->StartPoseBlendTime = Candidate.StartPoseBlendTime;
 	Task->Montage = Animation.Montage;
 
 	Task->MontageLength = Animation.Montage->GetPlayLength();
@@ -37,6 +39,7 @@ void UTraversalMoveTask::Activate()
 	bSavedPhysicsInteraction = Movement->bEnablePhysicsInteraction;
 	SavedRootMotionMode = AnimInstance->RootMotionMode;
 	DisableFootIK();
+	const FTransform PreviousMeshWorld = Mesh->GetComponentTransform();
 
 	Character->StopJumping();
 	Movement->ConsumeInputVector();
@@ -50,6 +53,8 @@ void UTraversalMoveTask::Activate()
 	RootMotionBasis = Mesh->GetComponentTransform();
 	InitialMeshRelative = Mesh->GetRelativeTransform();
 	ExpectedCapsule = Capsule->GetComponentLocation();
+	CastChecked<UTraversalAnimInstance>(AnimInstance)->BeginStartPoseTransition(
+		PreviousMeshWorld, RootMotionBasis, StartPoseBlendTime);
 
 	Character->OnCharacterMovementUpdated.AddDynamic(this, &UTraversalMoveTask::OnMovementUpdated);
 }
@@ -130,6 +135,11 @@ void UTraversalMoveTask::OnDestroy(bool bAbilityEnded)
 	}
 
 	FinishPoseDump();
+	if (IsValid(AnimInstance))
+	{
+		CastChecked<UTraversalAnimInstance>(AnimInstance)->EndStartPoseTransition();
+	}
+
 	RestoreFootIK();
 
 	if (IsValid(AnimInstance))

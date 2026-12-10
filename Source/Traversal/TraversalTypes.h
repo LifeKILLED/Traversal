@@ -50,6 +50,7 @@ struct FTraversalCandidate
 	float Height = 0.0f;
 	FVector Start = FVector::ZeroVector;
 	FTransform StartPose = FTransform::Identity;
+	float StartPoseBlendTime = 0.0f;
 	FVector SupportEdge = FVector::ZeroVector;
 	FVector AboveStart = FVector::ZeroVector;
 	FVector AboveLanding = FVector::ZeroVector;
