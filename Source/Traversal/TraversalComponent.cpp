@@ -1,10 +1,12 @@
 #include "TraversalComponent.h"
 
 #include "TraversalAnimationSet.h"
+#include "TraversalPermissionVolume.h"
 #include "Animation/AnimMontage.h"
 #include "Components/CapsuleComponent.h"
 #include "DrawDebugHelpers.h"
 #include "Engine/World.h"
+#include "EngineUtils.h"
 #include "GameFramework/Character.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "HAL/IConsoleManager.h"
@@ -23,8 +25,28 @@ namespace
 		return Surface && Surface->Mobility == EComponentMobility::Static;
 	}
 
-	bool AllowsTraversal(const FHitResult& Hit, FName Tag)
+	bool AllowsTraversal(const UWorld* World, const FHitResult& Hit, ETraversalAction Action, FName Tag)
 	{
+		ETraversalPermission Override = ETraversalPermission::UseSurface;
+		int32 HighestPriority = TNumericLimits<int32>::Lowest();
+		for (TActorIterator<ATraversalPermissionVolume> It(World); It; ++It)
+		{
+			const ETraversalPermission Permission = It->GetPermission(Action);
+			if (Permission == ETraversalPermission::UseSurface || !It->ContainsPoint(Hit.ImpactPoint))
+			{
+				continue;
+			}
+			if (Override == ETraversalPermission::UseSurface || It->GetPriority() > HighestPriority
+				|| (It->GetPriority() == HighestPriority && Permission == ETraversalPermission::Deny))
+			{
+				HighestPriority = It->GetPriority();
+				Override = Permission;
+			}
+		}
+		if (Override != ETraversalPermission::UseSurface)
+		{
+			return Override == ETraversalPermission::Allow;
+		}
 		return Hit.GetComponent()->ComponentHasTag(Tag) || Hit.GetActor()->ActorHasTag(Tag);
 	}
 
@@ -212,7 +234,7 @@ const FTraversalAnimation* UTraversalComponent::FindTraversalCandidate(FTraversa
 	const FTraversalAnimation* Vault = bAirborne ? nullptr : SelectAnimation(
 		Animations, ETraversalAction::Vault, Height, ApproachSpeed, Distance, false);
 
-	if (Vault && AllowsTraversal(Wall, VaultAllowTag))
+	if (Vault && AllowsTraversal(World, Wall, ETraversalAction::Vault, VaultAllowTag))
 	{
 		FQuat Facing;
 		const FVector MontageStart = FindMontageStart(Vault->StartClearance);
@@ -279,7 +301,7 @@ const FTraversalAnimation* UTraversalComponent::FindTraversalCandidate(FTraversa
 		if (FVector::DotProduct(Endpoint - Front, IntoWall) > 0.0
 			&& TraceDown(Endpoint, TopZ + 10.0, TopZ - 12.0, MantleFloor)
 			&& IsStaticSurface(MantleFloor)
-			&& AllowsTraversal(MantleFloor, MantleAllowTag)
+			&& AllowsTraversal(World, MantleFloor, ETraversalAction::Mantle, MantleAllowTag)
 			&& BuildPath(MantleFloor, MontageStart, Endpoint, Facing, *Mantle))
 		{
 			return Mantle;
