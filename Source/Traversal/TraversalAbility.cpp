@@ -28,7 +28,8 @@ void UTraversalAbility::ActivateAbility(
 	const FTraversalCandidate Candidate = Character->GetTraversalComponent().PreparedCandidate;
 	const FTraversalAnimation* Animation = Character->GetTraversalComponent().PreparedAnimation;
 
-	if (!Animation || !CommitAbility(Handle, ActorInfo, ActivationInfo))
+	if (!Character->GetCharacterMovement()->IsMovingOnGround()
+		|| !Animation || !CommitAbility(Handle, ActorInfo, ActivationInfo))
 	{
 		EndAbility(Handle, ActorInfo, ActivationInfo, false, false);
 		return;
@@ -36,7 +37,7 @@ void UTraversalAbility::ActivateAbility(
 
 	TraversalMontage = Animation->Montage;
 	MovementTask = UTraversalMoveTask::Create(
-		this, Candidate, *Animation, ActorInfo->GetAnimInstance());
+		this, Candidate, ActorInfo->GetAnimInstance());
 	MovementTask->OnFinished.AddUObject(this, &UTraversalAbility::OnTraversalFinished);
 
 	MovementTask->ReadyForActivation();
@@ -68,7 +69,7 @@ void UTraversalAbility::StartMontage()
 		return;
 	}
 
-	MovementTask->BeginRootMotion(Instance->GetInstanceID());
+	MovementTask->BeginRootMotion();
 }
 
 void UTraversalAbility::OnMontageCompleted()

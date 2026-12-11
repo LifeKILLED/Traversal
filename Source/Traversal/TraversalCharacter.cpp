@@ -16,7 +16,6 @@
 #include "InputActionValue.h"
 #include "InputAction.h"
 #include "InputMappingContext.h"
-#include "TimerManager.h"
 
 DEFINE_LOG_CATEGORY(LogTemplateCharacter);
 
@@ -82,7 +81,6 @@ UTraversalComponent& ATraversalCharacter::GetTraversalComponent()
 void ATraversalCharacter::BeginPlay()
 {
 	Super::BeginPlay();
-	GetCapsuleComponent()->OnComponentHit.AddDynamic(this, &ATraversalCharacter::OnTraversalHit);
 	CameraPivotOffset->Initialize(CameraBoom, GetCharacterMovement());
 	NormalWalkSpeed = GetCharacterMovement()->MaxWalkSpeed;
 	AbilitySystemComponent->InitAbilityActorInfo(this, this);
@@ -155,44 +153,15 @@ void ATraversalCharacter::TryJumpOrTraversal()
 	{
 		return;
 	}
-	if (CanJump())
-	{
-		bJumpedFromGround = true;
-	}
 	Jump();
 }
 
-bool ATraversalCharacter::TryTraversal(const FVector& Direction, const FHitResult* Contact)
+bool ATraversalCharacter::TryTraversal(const FVector& Direction)
 {
 	TraversalComponent->PreparedAnimation = TraversalComponent->FindTraversalCandidate(
-		TraversalComponent->PreparedCandidate, Direction, Contact);
+		TraversalComponent->PreparedCandidate, Direction);
 	return TraversalComponent->PreparedAnimation
 		&& AbilitySystemComponent->TryActivateAbilityByClass(TraversalAbilityClass);
-}
-
-void ATraversalCharacter::OnTraversalHit(UPrimitiveComponent* HitComponent, AActor* OtherActor,
-	UPrimitiveComponent* OtherComponent, FVector NormalImpulse, const FHitResult& Hit)
-{
-	if (bJumpedFromGround && !bTraversalContactPending && GetCharacterMovement()->IsFalling()
-		&& FMath::Abs(Hit.ImpactNormal.Z) < 0.3f)
-	{
-		bTraversalContactPending = true;
-		GetWorldTimerManager().SetTimerForNextTick(FTimerDelegate::CreateWeakLambda(this, [this, Hit]()
-		{
-			bTraversalContactPending = false;
-			if (bJumpedFromGround && GetCharacterMovement()->IsFalling()
-				&& TryTraversal(-Hit.ImpactNormal.GetSafeNormal2D(), &Hit))
-			{
-				bJumpedFromGround = false;
-			}
-		}));
-	}
-}
-
-void ATraversalCharacter::Landed(const FHitResult& Hit)
-{
-	bJumpedFromGround = false;
-	Super::Landed(Hit);
 }
 
 void ATraversalCharacter::StartSlowWalk()

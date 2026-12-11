@@ -19,6 +19,8 @@ public:
 	UFUNCTION(BlueprintCallable, Category = Camera)
 	void BeginOffset(FVector WorldOffset, bool bLimitHeight, float MinimumWorldHeight);
 
+	void PrepareForTeleport(const FVector& NewBoomLocation);
+
 	UFUNCTION(BlueprintCallable, Category = Camera)
 	void EndOffset();
 

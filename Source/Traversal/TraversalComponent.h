@@ -13,7 +13,7 @@ class UTraversalComponent : public UActorComponent
 
 public:
 	const FTraversalAnimation* FindTraversalCandidate(FTraversalCandidate& Candidate,
-		FVector Direction = FVector::ZeroVector, const FHitResult* Contact = nullptr);
+		FVector Direction = FVector::ZeroVector);
 
 	FTraversalCandidate PreparedCandidate;
 	const FTraversalAnimation* PreparedAnimation = nullptr;

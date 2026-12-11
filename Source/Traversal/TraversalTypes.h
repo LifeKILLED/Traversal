@@ -38,23 +38,8 @@ struct FTraversalAnimation
 	UPROPERTY(EditAnywhere, Category = Traversal, meta = (ClampMin = "0.0", Units = "s"))
 	float StartPoseBlendTime = 0.4f;
 
-	UPROPERTY(EditAnywhere, Category = Traversal, meta = (EditCondition = "Action == ETraversalAction::Mantle"))
-	bool bAllowAirborne = false;
-
 	UPROPERTY(EditAnywhere, Category = Traversal)
 	TObjectPtr<UAnimMontage> Montage = nullptr;
-
-	// Normalized montage time during which the authored pose is aligned to the obstacle top.
-	UPROPERTY(EditAnywhere, Category = Traversal)
-	FVector2D SupportPhase = FVector2D::ZeroVector;
-
-	// Distance from the front edge to the character origin in the pose that grips it.
-	UPROPERTY(EditAnywhere, Category = Traversal, meta = (Units = "cm"))
-	float SupportDistance = 0.0f;
-
-	// Normalized montage times for clearing the top, crossing it and reaching the floor.
-	UPROPERTY(EditAnywhere, Category = Traversal)
-	FVector CapsulePhaseEnds = FVector::ZeroVector;
 };
 
 struct FTraversalCandidate

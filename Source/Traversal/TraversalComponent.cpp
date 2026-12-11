@@ -55,15 +55,13 @@ namespace
 		ETraversalAction Action,
 		float Height,
 		float ApproachSpeed,
-		float Distance,
-		bool bAirborne)
+		float Distance)
 	{
 		const FTraversalAnimation* Best = nullptr;
 		for (const FTraversalAnimation& Entry : Animations)
 		{
 			if (Entry.Action != Action
-				|| FMath::Abs(Height - Entry.NominalHeight) > Entry.HeightTolerance
-				|| (bAirborne && !Entry.bAllowAirborne))
+				|| FMath::Abs(Height - Entry.NominalHeight) > Entry.HeightTolerance)
 			{
 				continue;
 			}
@@ -83,13 +81,17 @@ namespace
 }
 
 const FTraversalAnimation* UTraversalComponent::FindTraversalCandidate(FTraversalCandidate& Candidate,
-	FVector Direction, const FHitResult* Contact)
+	FVector Direction)
 {
 	VaultRootMotionDistance = 0.0f;
 
 	const TArray<FTraversalAnimation>& Animations = AnimationSet->Animations;
 	const ACharacter* Character = CastChecked<ACharacter>(GetOwner());
 	const UCharacterMovementComponent* Movement = Character->GetCharacterMovement();
+	if (!Movement->IsMovingOnGround())
+	{
+		return nullptr;
+	}
 	const UCapsuleComponent* Capsule = Character->GetCapsuleComponent();
 	const UWorld* World = GetWorld();
 	const bool bDebug = TraversalDebug.GetValueOnGameThread() != 0;
@@ -98,8 +100,7 @@ const FTraversalAnimation* UTraversalComponent::FindTraversalCandidate(FTraversa
 	const float Radius = Capsule->GetScaledCapsuleRadius();
 	const float HalfHeight = Capsule->GetScaledCapsuleHalfHeight();
 	const double FeetZ = Start.Z - HalfHeight;
-	const bool bAirborne = Contact != nullptr;
-	const double StartFloorZ = bAirborne ? FeetZ : FeetZ - Movement->CurrentFloor.GetDistanceToFloor();
+	const double StartFloorZ = FeetZ - Movement->CurrentFloor.GetDistanceToFloor();
 
 	const float ApproachSpeed = Movement->Velocity.Size2D();
 	const FVector Forward = Direction.IsNearlyZero() ? FRotator(0, Character->GetControlRotation().Yaw, 0).Vector() : Direction.GetSafeNormal2D();
@@ -161,11 +162,7 @@ const FTraversalAnimation* UTraversalComponent::FindTraversalCandidate(FTraversa
 	};
 
 	FHitResult Wall;
-	if (Contact)
-	{
-		Wall = *Contact;
-	}
-	if ((!Contact && !Sweep(Wall, ProbeStart, ProbeEnd, Probe))
+	if (!Sweep(Wall, ProbeStart, ProbeEnd, Probe)
 		|| Wall.bStartPenetrating
 		|| !IsStaticSurface(Wall)
 		|| FMath::Abs(Wall.ImpactNormal.Z) > 0.3)
@@ -231,8 +228,8 @@ const FTraversalAnimation* UTraversalComponent::FindTraversalCandidate(FTraversa
 			&& !Sweep(Block, Candidate.AboveLanding, Candidate.Landing, FullCapsule);
 	};
 
-	const FTraversalAnimation* Vault = bAirborne ? nullptr : SelectAnimation(
-		Animations, ETraversalAction::Vault, Height, ApproachSpeed, Distance, false);
+	const FTraversalAnimation* Vault = SelectAnimation(
+		Animations, ETraversalAction::Vault, Height, ApproachSpeed, Distance);
 
 	if (Vault && AllowsTraversal(World, Wall, ETraversalAction::Vault, VaultAllowTag))
 	{
@@ -287,8 +284,8 @@ const FTraversalAnimation* UTraversalComponent::FindTraversalCandidate(FTraversa
 	}
 
 	const FTraversalAnimation* Mantle = SelectAnimation(
-		Animations, ETraversalAction::Mantle, Height, ApproachSpeed, Distance, bAirborne);
-	if (Mantle && (bAirborne || Distance <= Reach))
+		Animations, ETraversalAction::Mantle, Height, ApproachSpeed, Distance);
+	if (Mantle && Distance <= Reach)
 	{
 		FQuat Facing;
 		FVector MontageStart = FindMontageStart(Mantle->StartClearance);

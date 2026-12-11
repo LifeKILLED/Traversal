@@ -19,8 +19,8 @@ void UCameraPivotOffsetComponent::BeginOffset(FVector WorldOffset, bool bLimitHe
 	if (!bOffsetActive && !bReturning)
 	{
 		SavedTargetOffset = CameraBoom->TargetOffset;
-		SmoothedOrigin = CameraBoom->GetComponentLocation() + SavedTargetOffset;
 	}
+	SmoothedOrigin = CameraBoom->GetComponentLocation() + CameraBoom->TargetOffset;
 
 	DesiredOffset = WorldOffset;
 	bLimitOriginHeight = bLimitHeight;
@@ -33,6 +33,11 @@ void UCameraPivotOffsetComponent::EndOffset()
 {
 	bOffsetActive = false;
 	bReturning = true;
+}
+
+void UCameraPivotOffsetComponent::PrepareForTeleport(const FVector& NewBoomLocation)
+{
+	CameraBoom->TargetOffset = SmoothedOrigin - NewBoomLocation;
 }
 
 void UCameraPivotOffsetComponent::TickComponent(float DeltaTime, ELevelTick TickType,

@@ -89,18 +89,12 @@ protected:
 	virtual void NotifyControllerChanged() override;
 	virtual void BeginPlay() override;
 	virtual void UnPossessed() override;
-	virtual void Landed(const FHitResult& Hit) override;
 
 	virtual void SetupPlayerInputComponent(class UInputComponent* PlayerInputComponent) override;
 
 private:
 	void TryJumpOrTraversal();
-	bool TryTraversal(const FVector& Direction, const FHitResult* Contact = nullptr);
-	UFUNCTION()
-	void OnTraversalHit(UPrimitiveComponent* HitComponent, AActor* OtherActor,
-		UPrimitiveComponent* OtherComponent, FVector NormalImpulse, const FHitResult& Hit);
-	bool bJumpedFromGround = false;
-	bool bTraversalContactPending = false;
+	bool TryTraversal(const FVector& Direction);
 	void StartSlowWalk();
 	void StopSlowWalk();
 
