@@ -43,6 +43,4 @@ private:
 	UPROPERTY(EditAnywhere, Category = "Landing Search", meta = (ClampMin = "0.0", Units = "cm"))
 	float LandingEdgeMargin = 0.0f;
 
-	UPROPERTY(EditAnywhere, Category = "Landing Search", meta = (Units = "cm"))
-	FVector2D VaultLandingHeightRange = FVector2D::ZeroVector;
 };

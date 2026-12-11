@@ -204,15 +204,15 @@ const FTraversalAnimation* UTraversalComponent::FindTraversalCandidate(FTraversa
 		Facing = FRotator(0, IntoWall.Rotation().Yaw - ActorTravel.Rotation().Yaw, 0).Quaternion();
 		return MontageStart + Facing.RotateVector(ActorTravel);
 	};
-	const auto BuildPath = [&](const FHitResult& Floor, const FVector& MontageStart,
+	const float FloorGap = (Movement->MIN_FLOOR_DIST + Movement->MAX_FLOOR_DIST) * 0.5f;
+	const auto BuildPath = [&](const FVector& Landing, const FVector& MontageStart,
 		const FVector& Endpoint, const FQuat& Facing, const FTraversalAnimation& Animation)
 	{
 		Candidate.Height = Height;
 		Candidate.Start = Start;
 		Candidate.SupportEdge = FVector(Front.X, Front.Y, TopZ);
 
-		const float FloorGap = (Movement->MIN_FLOOR_DIST + Movement->MAX_FLOOR_DIST) * 0.5f;
-		Candidate.Landing = Floor.ImpactPoint + FVector(0, 0, HalfHeight + FloorGap);
+		Candidate.Landing = Landing;
 		const FVector StartOffset(0, 0, Candidate.Landing.Z - Endpoint.Z);
 		Candidate.StartPose = FTransform(Facing, MontageStart + StartOffset);
 		Candidate.StartPoseBlendTime = Animation.StartPoseBlendTime;
@@ -269,13 +269,15 @@ const FTraversalAnimation* UTraversalComponent::FindTraversalCandidate(FTraversa
 				break;
 			}
 
+			FVector Landing = Endpoint;
 			FHitResult LandingFloor;
-			if (TraceDown(Endpoint, TopZ + 10.0,
-				StartFloorZ + VaultLandingHeightRange.X, LandingFloor)
-				&& IsStaticSurface(LandingFloor)
-				&& LandingFloor.ImpactPoint.Z <= TopZ - 35.0
-				&& LandingFloor.ImpactPoint.Z <= StartFloorZ + VaultLandingHeightRange.Y
-				&& BuildPath(LandingFloor, MontageStart, Endpoint, Facing, *Vault))
+			const double ExpectedFloorZ = Endpoint.Z - HalfHeight - FloorGap;
+			if (ExpectedFloorZ < TopZ + 10.0
+				&& TraceDown(Endpoint, TopZ + 10.0, ExpectedFloorZ, LandingFloor))
+			{
+				Landing.Z = FMath::Max(Landing.Z, LandingFloor.ImpactPoint.Z + HalfHeight + FloorGap);
+			}
+			if (BuildPath(Landing, MontageStart, Endpoint, Facing, *Vault))
 			{
 				return Vault;
 			}
@@ -299,7 +301,8 @@ const FTraversalAnimation* UTraversalComponent::FindTraversalCandidate(FTraversa
 			&& TraceDown(Endpoint, TopZ + 10.0, TopZ - 12.0, MantleFloor)
 			&& IsStaticSurface(MantleFloor)
 			&& AllowsTraversal(World, MantleFloor, ETraversalAction::Mantle, MantleAllowTag)
-			&& BuildPath(MantleFloor, MontageStart, Endpoint, Facing, *Mantle))
+			&& BuildPath(MantleFloor.ImpactPoint + FVector(0, 0, HalfHeight + FloorGap),
+				MontageStart, Endpoint, Facing, *Mantle))
 		{
 			return Mantle;
 		}
