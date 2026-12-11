@@ -269,15 +269,25 @@ const FTraversalAnimation* UTraversalComponent::FindTraversalCandidate(FTraversa
 				break;
 			}
 
-			FVector Landing = Endpoint;
-			FHitResult LandingFloor;
-			const double ExpectedFloorZ = Endpoint.Z - HalfHeight - FloorGap;
-			if (ExpectedFloorZ < TopZ + 10.0
-				&& TraceDown(Endpoint, TopZ + 10.0, ExpectedFloorZ, LandingFloor))
+			const auto CanLandFrom = [&](const FVector& StartPosition, const FVector& EndPosition)
 			{
-				Landing.Z = FMath::Max(Landing.Z, LandingFloor.ImpactPoint.Z + HalfHeight + FloorGap);
-			}
-			if (BuildPath(Landing, MontageStart, Endpoint, Facing, *Vault))
+				FVector Landing = EndPosition;
+				FHitResult LandingFloor;
+				const double ExpectedFloorZ = EndPosition.Z - HalfHeight - FloorGap;
+				if (ExpectedFloorZ < TopZ + 10.0
+					&& TraceDown(EndPosition, TopZ + 10.0, ExpectedFloorZ, LandingFloor))
+				{
+					Landing.Z = FMath::Max(Landing.Z, LandingFloor.ImpactPoint.Z + HalfHeight + FloorGap);
+				}
+				return BuildPath(Landing, StartPosition, EndPosition, Facing, *Vault);
+			};
+
+			const double AvailableRetreat = FVector::DotProduct(Endpoint - Front, IntoWall)
+				- BeyondEdge - Radius - LandingEdgeMargin;
+			const double Retreat = FMath::Clamp(AvailableRetreat - UE_KINDA_SMALL_NUMBER,
+				0.0, static_cast<double>(AdditionalVaultClearance));
+			if (CanLandFrom(MontageStart - IntoWall * Retreat, Endpoint - IntoWall * Retreat)
+				|| (Retreat > 0.0 && CanLandFrom(MontageStart, Endpoint)))
 			{
 				return Vault;
 			}
