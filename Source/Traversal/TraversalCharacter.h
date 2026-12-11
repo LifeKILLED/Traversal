@@ -61,9 +61,6 @@ class ATraversalCharacter : public ACharacter, public IAbilitySystemInterface
 	TSubclassOf<UTraversalAbility> TraversalAbilityClass;
 
 	UPROPERTY(EditDefaultsOnly, Category = Input)
-	TObjectPtr<UInputAction> TraversalAction;
-
-	UPROPERTY(EditDefaultsOnly, Category = Input)
 	TObjectPtr<UInputAction> WalkAction;
 
 	UPROPERTY(EditDefaultsOnly, Category = Movement, meta = (ClampMin = "0.0"))
@@ -92,11 +89,18 @@ protected:
 	virtual void NotifyControllerChanged() override;
 	virtual void BeginPlay() override;
 	virtual void UnPossessed() override;
+	virtual void Landed(const FHitResult& Hit) override;
 
 	virtual void SetupPlayerInputComponent(class UInputComponent* PlayerInputComponent) override;
 
 private:
-	void TryTraversal();
+	void TryJumpOrTraversal();
+	bool TryTraversal(const FVector& Direction, const FHitResult* Contact = nullptr);
+	UFUNCTION()
+	void OnTraversalHit(UPrimitiveComponent* HitComponent, AActor* OtherActor,
+		UPrimitiveComponent* OtherComponent, FVector NormalImpulse, const FHitResult& Hit);
+	bool bJumpedFromGround = false;
+	bool bTraversalContactPending = false;
 	void StartSlowWalk();
 	void StopSlowWalk();
 

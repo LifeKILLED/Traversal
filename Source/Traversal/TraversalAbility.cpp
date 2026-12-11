@@ -25,13 +25,8 @@ void UTraversalAbility::ActivateAbility(
 	const FGameplayEventData* TriggerEventData)
 {
 	ATraversalCharacter* Character = CastChecked<ATraversalCharacter>(ActorInfo->AvatarActor.Get());
-	FTraversalCandidate Candidate;
-	const FTraversalAnimation* Animation = nullptr;
-
-	if (Character->GetCharacterMovement()->IsMovingOnGround())
-	{
-		Animation = Character->GetTraversalComponent().FindTraversalCandidate(Candidate);
-	}
+	const FTraversalCandidate Candidate = Character->GetTraversalComponent().PreparedCandidate;
+	const FTraversalAnimation* Animation = Character->GetTraversalComponent().PreparedAnimation;
 
 	if (!Animation || !CommitAbility(Handle, ActorInfo, ActivationInfo))
 	{

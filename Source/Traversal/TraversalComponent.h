@@ -12,7 +12,11 @@ class UTraversalComponent : public UActorComponent
 	GENERATED_BODY()
 
 public:
-	const FTraversalAnimation* FindTraversalCandidate(FTraversalCandidate& Candidate);
+	const FTraversalAnimation* FindTraversalCandidate(FTraversalCandidate& Candidate,
+		FVector Direction = FVector::ZeroVector, const FHitResult* Contact = nullptr);
+
+	FTraversalCandidate PreparedCandidate;
+	const FTraversalAnimation* PreparedAnimation = nullptr;
 
 	static const FName VaultAllowTag;
 	static const FName MantleAllowTag;
@@ -26,15 +30,6 @@ private:
 
 	UPROPERTY(EditAnywhere, Category = Detection, meta = (ClampMin = "0.0", ClampMax = "90.0", Units = "deg"))
 	float MaxApproachAngle = 0.0f;
-
-	UPROPERTY(EditAnywhere, Category = Traversal, meta = (ClampMin = "0.0", Units = "cm"))
-	float VaultStartClearance = 10.0f;
-
-	UPROPERTY(EditAnywhere, Category = Traversal, meta = (ClampMin = "0.0", Units = "cm"))
-	float MantleStartClearance = 50.0f;
-
-	UPROPERTY(EditAnywhere, Category = Traversal, meta = (ClampMin = "0.0", Units = "s"))
-	float StartPoseBlendTime = 0.3f;
 
 	UPROPERTY(VisibleInstanceOnly, Category = Traversal, meta = (Units = "cm"))
 	float VaultRootMotionDistance = 0.0f;

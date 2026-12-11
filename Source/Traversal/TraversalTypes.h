@@ -29,6 +29,18 @@ struct FTraversalAnimation
 	UPROPERTY(EditAnywhere, Category = Traversal, meta = (EditCondition = "Action == ETraversalAction::Vault"))
 	FVector2D SpeedRange = FVector2D::ZeroVector;
 
+	UPROPERTY(EditAnywhere, Category = Traversal, meta = (Units = "cm"))
+	FVector2D ApproachDistanceRange = FVector2D(0.0, 150.0);
+
+	UPROPERTY(EditAnywhere, Category = Traversal, meta = (ClampMin = "0.0", Units = "cm"))
+	float StartClearance = 10.0f;
+
+	UPROPERTY(EditAnywhere, Category = Traversal, meta = (ClampMin = "0.0", Units = "s"))
+	float StartPoseBlendTime = 0.4f;
+
+	UPROPERTY(EditAnywhere, Category = Traversal, meta = (EditCondition = "Action == ETraversalAction::Mantle"))
+	bool bAllowAirborne = false;
+
 	UPROPERTY(EditAnywhere, Category = Traversal)
 	TObjectPtr<UAnimMontage> Montage = nullptr;
 

@@ -32,19 +32,23 @@ namespace
 		const TArray<FTraversalAnimation>& Animations,
 		ETraversalAction Action,
 		float Height,
-		float ApproachSpeed)
+		float ApproachSpeed,
+		float Distance,
+		bool bAirborne)
 	{
 		const FTraversalAnimation* Best = nullptr;
 		for (const FTraversalAnimation& Entry : Animations)
 		{
 			if (Entry.Action != Action
 				|| Height < Entry.HeightRange.X
-				|| Height > Entry.HeightRange.Y)
+				|| Height > Entry.HeightRange.Y
+				|| (bAirborne && !Entry.bAllowAirborne))
 			{
 				continue;
 			}
 			if (Action == ETraversalAction::Vault
-				&& (ApproachSpeed < Entry.SpeedRange.X || ApproachSpeed >= Entry.SpeedRange.Y))
+				&& (ApproachSpeed < Entry.SpeedRange.X || ApproachSpeed >= Entry.SpeedRange.Y
+					|| Distance < Entry.ApproachDistanceRange.X || Distance > Entry.ApproachDistanceRange.Y))
 			{
 				continue;
 			}
@@ -57,7 +61,8 @@ namespace
 	}
 }
 
-const FTraversalAnimation* UTraversalComponent::FindTraversalCandidate(FTraversalCandidate& Candidate)
+const FTraversalAnimation* UTraversalComponent::FindTraversalCandidate(FTraversalCandidate& Candidate,
+	FVector Direction, const FHitResult* Contact)
 {
 	VaultRootMotionDistance = 0.0f;
 
@@ -72,10 +77,11 @@ const FTraversalAnimation* UTraversalComponent::FindTraversalCandidate(FTraversa
 	const float Radius = Capsule->GetScaledCapsuleRadius();
 	const float HalfHeight = Capsule->GetScaledCapsuleHalfHeight();
 	const double FeetZ = Start.Z - HalfHeight;
-	const double StartFloorZ = FeetZ - Movement->CurrentFloor.GetDistanceToFloor();
+	const bool bAirborne = Contact != nullptr;
+	const double StartFloorZ = bAirborne ? FeetZ : FeetZ - Movement->CurrentFloor.GetDistanceToFloor();
 
 	const float ApproachSpeed = Movement->Velocity.Size2D();
-	const FVector Forward = FRotator(0, Character->GetControlRotation().Yaw, 0).Vector();
+	const FVector Forward = Direction.IsNearlyZero() ? FRotator(0, Character->GetControlRotation().Yaw, 0).Vector() : Direction.GetSafeNormal2D();
 
 	const ECollisionChannel Channel = Capsule->GetCollisionObjectType();
 	const FCollisionQueryParams Query(SCENE_QUERY_STAT(Traversal), false, Character);
@@ -92,7 +98,16 @@ const FTraversalAnimation* UTraversalComponent::FindTraversalCandidate(FTraversa
 		ProbeRadius, FMath::Max(ProbeRadius, HalfHeight * 0.5f));
 	const FVector ProbeStart(
 		Start.X, Start.Y, FeetZ + Movement->MaxStepHeight + Probe.GetCapsuleHalfHeight());
-	const FVector ProbeEnd = ProbeStart + Forward * Reach;
+	float SearchReach = Reach;
+	for (const FTraversalAnimation& Entry : Animations)
+	{
+		if (Entry.Action == ETraversalAction::Vault && ApproachSpeed >= Entry.SpeedRange.X
+			&& ApproachSpeed < Entry.SpeedRange.Y)
+		{
+			SearchReach = FMath::Max(SearchReach, static_cast<float>(Entry.ApproachDistanceRange.Y));
+		}
+	}
+	const FVector ProbeEnd = ProbeStart + Forward * (SearchReach + Radius);
 
 	const auto Sweep = [&](FHitResult& Hit, const FVector& From, const FVector& To, const FCollisionShape& Shape)
 	{
@@ -123,7 +138,11 @@ const FTraversalAnimation* UTraversalComponent::FindTraversalCandidate(FTraversa
 	};
 
 	FHitResult Wall;
-	if (!Sweep(Wall, ProbeStart, ProbeEnd, Probe)
+	if (Contact)
+	{
+		Wall = *Contact;
+	}
+	if ((!Contact && !Sweep(Wall, ProbeStart, ProbeEnd, Probe))
 		|| Wall.bStartPenetrating
 		|| !IsStaticSurface(Wall)
 		|| FMath::Abs(Wall.ImpactNormal.Z) > 0.3)
@@ -139,13 +158,14 @@ const FTraversalAnimation* UTraversalComponent::FindTraversalCandidate(FTraversa
 	FHitResult Top;
 	const FVector Front = Wall.ImpactPoint;
 	const double TopProbeZ = FeetZ + MaxHeight + 5.0;
-	if (!TraceDown(Front + IntoWall * 6.0, TopProbeZ, FeetZ + Movement->MaxStepHeight, Top)
+	if (!TraceDown(Front + IntoWall * 6.0, TopProbeZ, FeetZ + (bAirborne ? 0.0 : Movement->MaxStepHeight), Top)
 		|| !IsStaticSurface(Top))
 	{
 		return nullptr;
 	}
 	const double TopZ = Top.ImpactPoint.Z;
 	const float Height = TopZ - StartFloorZ;
+	const float Distance = FMath::Max(0.0, FVector::DotProduct(Front - Start, IntoWall) - Radius);
 
 	const auto FindMontageStart = [&](float Clearance)
 	{
@@ -165,7 +185,7 @@ const FTraversalAnimation* UTraversalComponent::FindTraversalCandidate(FTraversa
 		return MontageStart + Facing.RotateVector(ActorTravel);
 	};
 	const auto BuildPath = [&](const FHitResult& Floor, const FVector& MontageStart,
-		const FVector& Endpoint, const FQuat& Facing)
+		const FVector& Endpoint, const FQuat& Facing, const FTraversalAnimation& Animation)
 	{
 		Candidate.Height = Height;
 		Candidate.Start = Start;
@@ -175,7 +195,7 @@ const FTraversalAnimation* UTraversalComponent::FindTraversalCandidate(FTraversa
 		Candidate.Landing = Floor.ImpactPoint + FVector(0, 0, HalfHeight + FloorGap);
 		const FVector StartOffset(0, 0, Candidate.Landing.Z - Endpoint.Z);
 		Candidate.StartPose = FTransform(Facing, MontageStart + StartOffset);
-		Candidate.StartPoseBlendTime = StartPoseBlendTime;
+		Candidate.StartPoseBlendTime = Animation.StartPoseBlendTime;
 
 		const double ClearanceZ = FMath::Max(TopZ + HalfHeight + 6.0, Candidate.Landing.Z + 4.0);
 		Candidate.AboveStart = FVector(MontageStart.X, MontageStart.Y, ClearanceZ);
@@ -188,13 +208,13 @@ const FTraversalAnimation* UTraversalComponent::FindTraversalCandidate(FTraversa
 			&& !Sweep(Block, Candidate.AboveLanding, Candidate.Landing, FullCapsule);
 	};
 
-	const FTraversalAnimation* Vault = SelectAnimation(
-		Animations, ETraversalAction::Vault, Height, ApproachSpeed);
+	const FTraversalAnimation* Vault = bAirborne ? nullptr : SelectAnimation(
+		Animations, ETraversalAction::Vault, Height, ApproachSpeed, Distance, false);
 
 	if (Vault && AllowsTraversal(Wall, VaultAllowTag))
 	{
 		FQuat Facing;
-		const FVector MontageStart = FindMontageStart(VaultStartClearance);
+		const FVector MontageStart = FindMontageStart(Vault->StartClearance);
 		const FVector Endpoint = RootEndpoint(*Vault, MontageStart, Facing);
 		VaultRootMotionDistance = FVector::Dist2D(MontageStart, Endpoint);
 
@@ -235,7 +255,7 @@ const FTraversalAnimation* UTraversalComponent::FindTraversalCandidate(FTraversa
 				&& IsStaticSurface(LandingFloor)
 				&& LandingFloor.ImpactPoint.Z <= TopZ - 35.0
 				&& LandingFloor.ImpactPoint.Z <= StartFloorZ + VaultLandingHeightRange.Y
-				&& BuildPath(LandingFloor, MontageStart, Endpoint, Facing))
+				&& BuildPath(LandingFloor, MontageStart, Endpoint, Facing, *Vault))
 			{
 				return Vault;
 			}
@@ -244,18 +264,18 @@ const FTraversalAnimation* UTraversalComponent::FindTraversalCandidate(FTraversa
 	}
 
 	const FTraversalAnimation* Mantle = SelectAnimation(
-		Animations, ETraversalAction::Mantle, Height, ApproachSpeed);
-	if (Mantle)
+		Animations, ETraversalAction::Mantle, Height, ApproachSpeed, Distance, bAirborne);
+	if (Mantle && (bAirborne || Distance <= Reach))
 	{
 		FQuat Facing;
-		const FVector MontageStart = FindMontageStart(MantleStartClearance);
+		const FVector MontageStart = FindMontageStart(Mantle->StartClearance);
 		const FVector Endpoint = RootEndpoint(*Mantle, MontageStart, Facing);
 		FHitResult MantleFloor;
 		if (FVector::DotProduct(Endpoint - Front, IntoWall) > 0.0
 			&& TraceDown(Endpoint, TopZ + 10.0, TopZ - 12.0, MantleFloor)
 			&& IsStaticSurface(MantleFloor)
 			&& AllowsTraversal(MantleFloor, MantleAllowTag)
-			&& BuildPath(MantleFloor, MontageStart, Endpoint, Facing))
+			&& BuildPath(MantleFloor, MontageStart, Endpoint, Facing, *Mantle))
 		{
 			return Mantle;
 		}

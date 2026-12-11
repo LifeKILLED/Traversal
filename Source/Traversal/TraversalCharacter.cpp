@@ -16,6 +16,7 @@
 #include "InputActionValue.h"
 #include "InputAction.h"
 #include "InputMappingContext.h"
+#include "TimerManager.h"
 
 DEFINE_LOG_CATEGORY(LogTemplateCharacter);
 
@@ -81,6 +82,7 @@ UTraversalComponent& ATraversalCharacter::GetTraversalComponent()
 void ATraversalCharacter::BeginPlay()
 {
 	Super::BeginPlay();
+	GetCapsuleComponent()->OnComponentHit.AddDynamic(this, &ATraversalCharacter::OnTraversalHit);
 	CameraPivotOffset->Initialize(CameraBoom, GetCharacterMovement());
 	NormalWalkSpeed = GetCharacterMovement()->MaxWalkSpeed;
 	AbilitySystemComponent->InitAbilityActorInfo(this, this);
@@ -123,12 +125,12 @@ void ATraversalCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInput
 {
 	if (UEnhancedInputComponent* EnhancedInputComponent = Cast<UEnhancedInputComponent>(PlayerInputComponent))
 	{
-		EnhancedInputComponent->BindAction(JumpAction, ETriggerEvent::Started, this, &ACharacter::Jump);
+		EnhancedInputComponent->BindAction(JumpAction, ETriggerEvent::Started, this, &ATraversalCharacter::TryJumpOrTraversal);
 		EnhancedInputComponent->BindAction(JumpAction, ETriggerEvent::Completed, this, &ACharacter::StopJumping);
 		EnhancedInputComponent->BindAction(MoveAction, ETriggerEvent::Triggered, this, &ATraversalCharacter::Move);
+		EnhancedInputComponent->BindActionValue(MoveAction);
 		EnhancedInputComponent->BindAction(LookAction, ETriggerEvent::Triggered, this, &ATraversalCharacter::Look);
 
-		EnhancedInputComponent->BindAction(TraversalAction, ETriggerEvent::Started, this, &ATraversalCharacter::TryTraversal);
 		EnhancedInputComponent->BindAction(WalkAction, ETriggerEvent::Started, this, &ATraversalCharacter::StartSlowWalk);
 		EnhancedInputComponent->BindAction(WalkAction, ETriggerEvent::Completed, this, &ATraversalCharacter::StopSlowWalk);
 		EnhancedInputComponent->BindAction(WalkAction, ETriggerEvent::Canceled, this, &ATraversalCharacter::StopSlowWalk);
@@ -139,9 +141,58 @@ void ATraversalCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInput
 	}
 }
 
-void ATraversalCharacter::TryTraversal()
+void ATraversalCharacter::TryJumpOrTraversal()
 {
-	AbilitySystemComponent->TryActivateAbilityByClass(TraversalAbilityClass);
+	const FVector2D Input = CastChecked<UEnhancedInputComponent>(InputComponent)->GetBoundActionValue(MoveAction).Get<FVector2D>();
+	const FRotator Yaw(0.0, GetControlRotation().Yaw, 0.0);
+	FVector Direction = FRotationMatrix(Yaw).GetUnitAxis(EAxis::X) * Input.Y
+		+ FRotationMatrix(Yaw).GetUnitAxis(EAxis::Y) * Input.X;
+	if (Direction.IsNearlyZero())
+	{
+		Direction = Yaw.Vector();
+	}
+	if (GetCharacterMovement()->IsMovingOnGround() && TryTraversal(Direction.GetSafeNormal()))
+	{
+		return;
+	}
+	if (CanJump())
+	{
+		bJumpedFromGround = true;
+	}
+	Jump();
+}
+
+bool ATraversalCharacter::TryTraversal(const FVector& Direction, const FHitResult* Contact)
+{
+	TraversalComponent->PreparedAnimation = TraversalComponent->FindTraversalCandidate(
+		TraversalComponent->PreparedCandidate, Direction, Contact);
+	return TraversalComponent->PreparedAnimation
+		&& AbilitySystemComponent->TryActivateAbilityByClass(TraversalAbilityClass);
+}
+
+void ATraversalCharacter::OnTraversalHit(UPrimitiveComponent* HitComponent, AActor* OtherActor,
+	UPrimitiveComponent* OtherComponent, FVector NormalImpulse, const FHitResult& Hit)
+{
+	if (bJumpedFromGround && !bTraversalContactPending && GetCharacterMovement()->IsFalling()
+		&& FMath::Abs(Hit.ImpactNormal.Z) < 0.3f)
+	{
+		bTraversalContactPending = true;
+		GetWorldTimerManager().SetTimerForNextTick(FTimerDelegate::CreateWeakLambda(this, [this, Hit]()
+		{
+			bTraversalContactPending = false;
+			if (bJumpedFromGround && GetCharacterMovement()->IsFalling()
+				&& TryTraversal(-Hit.ImpactNormal.GetSafeNormal2D(), &Hit))
+			{
+				bJumpedFromGround = false;
+			}
+		}));
+	}
+}
+
+void ATraversalCharacter::Landed(const FHitResult& Hit)
+{
+	bJumpedFromGround = false;
+	Super::Landed(Hit);
 }
 
 void ATraversalCharacter::StartSlowWalk()
