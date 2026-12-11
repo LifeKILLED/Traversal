@@ -23,8 +23,8 @@ struct FTraversalAnimation
 	UPROPERTY(EditAnywhere, Category = Traversal)
 	float NominalHeight = 0.0f;
 
-	UPROPERTY(EditAnywhere, Category = Traversal)
-	FVector2D HeightRange = FVector2D::ZeroVector;
+	UPROPERTY(EditAnywhere, Category = Traversal, meta = (ClampMin = "0.0", Units = "cm"))
+	float HeightTolerance = 25.0f;
 
 	UPROPERTY(EditAnywhere, Category = Traversal, meta = (EditCondition = "Action == ETraversalAction::Vault"))
 	FVector2D SpeedRange = FVector2D::ZeroVector;

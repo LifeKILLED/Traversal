@@ -40,8 +40,7 @@ namespace
 		for (const FTraversalAnimation& Entry : Animations)
 		{
 			if (Entry.Action != Action
-				|| Height < Entry.HeightRange.X
-				|| Height > Entry.HeightRange.Y
+				|| FMath::Abs(Height - Entry.NominalHeight) > Entry.HeightTolerance
 				|| (bAirborne && !Entry.bAllowAirborne))
 			{
 				continue;
@@ -88,16 +87,18 @@ const FTraversalAnimation* UTraversalComponent::FindTraversalCandidate(FTraversa
 	const FCollisionResponseParams Response(Capsule->GetCollisionResponseToChannels());
 	const FCollisionShape FullCapsule = FCollisionShape::MakeCapsule(Radius, HalfHeight);
 
-	double MaxHeight = Movement->MaxStepHeight;
+	double MinHeight = TNumericLimits<double>::Max();
+	double MaxHeight = 0.0;
 	for (const FTraversalAnimation& Entry : Animations)
 	{
-		MaxHeight = FMath::Max(MaxHeight, Entry.HeightRange.Y);
+		MinHeight = FMath::Min(MinHeight, static_cast<double>(Entry.NominalHeight - Entry.HeightTolerance));
+		MaxHeight = FMath::Max(MaxHeight, static_cast<double>(Entry.NominalHeight + Entry.HeightTolerance));
 	}
 	const float ProbeRadius = Radius * 0.65f;
 	const FCollisionShape Probe = FCollisionShape::MakeCapsule(
 		ProbeRadius, FMath::Max(ProbeRadius, HalfHeight * 0.5f));
 	const FVector ProbeStart(
-		Start.X, Start.Y, FeetZ + Movement->MaxStepHeight + Probe.GetCapsuleHalfHeight());
+		Start.X, Start.Y, StartFloorZ + MinHeight + Probe.GetCapsuleHalfHeight());
 	float SearchReach = Reach;
 	for (const FTraversalAnimation& Entry : Animations)
 	{
@@ -158,7 +159,7 @@ const FTraversalAnimation* UTraversalComponent::FindTraversalCandidate(FTraversa
 	FHitResult Top;
 	const FVector Front = Wall.ImpactPoint;
 	const double TopProbeZ = FeetZ + MaxHeight + 5.0;
-	if (!TraceDown(Front + IntoWall * 6.0, TopProbeZ, FeetZ + (bAirborne ? 0.0 : Movement->MaxStepHeight), Top)
+	if (!TraceDown(Front + IntoWall * 6.0, TopProbeZ, StartFloorZ + MinHeight - 1.0, Top)
 		|| !IsStaticSurface(Top))
 	{
 		return nullptr;
@@ -268,8 +269,12 @@ const FTraversalAnimation* UTraversalComponent::FindTraversalCandidate(FTraversa
 	if (Mantle && (bAirborne || Distance <= Reach))
 	{
 		FQuat Facing;
-		const FVector MontageStart = FindMontageStart(Mantle->StartClearance);
-		const FVector Endpoint = RootEndpoint(*Mantle, MontageStart, Facing);
+		FVector MontageStart = FindMontageStart(Mantle->StartClearance);
+		FVector Endpoint = RootEndpoint(*Mantle, MontageStart, Facing);
+		const double DistanceBeyondEdge = FVector::DotProduct(Endpoint - Front, IntoWall);
+		const double StartAdjustment = FMath::Max(0.0, LandingEdgeMargin - DistanceBeyondEdge);
+		MontageStart += IntoWall * StartAdjustment;
+		Endpoint += IntoWall * StartAdjustment;
 		FHitResult MantleFloor;
 		if (FVector::DotProduct(Endpoint - Front, IntoWall) > 0.0
 			&& TraceDown(Endpoint, TopZ + 10.0, TopZ - 12.0, MantleFloor)
